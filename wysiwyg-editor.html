@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HTML Editor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closetag.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/xml-fold.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchtags.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:     #1c1f2b;
+  --surf:   #232737;
+  --surf2:  #2c3044;
+  --border: #363c54;
+  --accent: #7b6cf6;
+  --green:  #4ecb8d;
+  --text:   #d2d7ee;
+  --dim:    #6b7299;
+  --tbg:    #1a1d28;
+  --tborder:#2e334a;
+  --bh:     32px;
+}
+
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 13px; }
+
+/* TOPBAR */
+#topbar {
+  height: 42px; background: var(--surf);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center;
+  padding: 0 10px; gap: 5px;
+  flex-shrink: 0; user-select: none;
+}
+.logo { font-size: 14px; font-weight: 700; color: var(--accent); margin-right: 4px; }
+.vsep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }
+
+.tbtn {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 10px;
+  border-radius: 5px; border: 1px solid var(--border);
+  background: var(--surf2); color: var(--text);
+  font-size: 12px; font-family: inherit; font-weight: 500;
+  cursor: pointer; transition: background .12s;
+  white-space: nowrap;
+}
+.tbtn:hover { background: var(--border); color: #fff; }
+.tbtn.ok  { background: var(--green); border-color: var(--green); color: #111; }
+.tbtn.ok:hover { filter: brightness(1.1); }
+.tbtn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tbtn.pri:hover { filter: brightness(1.15); }
+
+#charinfo { margin-left: auto; color: var(--dim); font-size: 11px; }
+
+/* LAYOUT */
+#workspace { display: flex; height: calc(100vh - 42px); }
+.pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+#lp { width: 50%; flex-shrink: 0; }
+#rp { flex: 1; }
+
+.pane-label {
+  height: 30px; background: var(--surf);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 12px; gap: 6px;
+  font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dim); flex-shrink: 0;
+}
+.badge { padding: 1px 7px; border-radius: 10px; font-size: 9px; font-weight: 700; }
+.badge.v { background: var(--green); color: #111; }
+.badge.s { background: var(--accent); color: #fff; }
+
+/* TOOLBAR */
+#toolbar {
+  background: var(--tbg);
+  border-bottom: 1px solid var(--tborder);
+  display: flex; flex-wrap: wrap; align-items: center;
+  padding: 3px 6px; gap: 2px;
+  flex-shrink: 0; user-select: none;
+}
+
+.tb { position: relative; display: inline-flex; }
+.tb > button {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: var(--bh); min-width: var(--bh); padding: 0 7px;
+  border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: var(--text);
+  font-size: 13px; font-family: inherit;
+  cursor: pointer; transition: background .1s, border-color .1s;
+  white-space: nowrap; gap: 3px;
+}
+.tb > button:hover  { background: var(--surf2); border-color: var(--tborder); }
+.tb > button.active { background: var(--surf2); border-color: var(--accent); color: var(--accent); }
+.tb > button svg    { pointer-events: none; flex-shrink: 0; }
+.tb > button.has-drop::after { content: '▾'; font-size: 9px; color: var(--dim); margin-left: 2px; }
+
+.drop {
+  position: absolute; top: calc(100% + 4px); left: 0;
+  background: var(--surf); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 0; min-width: 150px;
+  z-index: 999; display: none;
+  box-shadow: 0 8px 24px rgba(0,0,0,.4);
+}
+.drop.open { display: block; }
+.drop a {
+  display: block; padding: 6px 14px;
+  color: var(--text); text-decoration: none;
+  font-size: 12px; cursor: pointer; transition: background .1s;
+}
+.drop a:hover { background: var(--surf2); color: #fff; }
+
+#blockFmt {
+  height: var(--bh); padding: 0 24px 0 8px;
+  background: var(--surf2); border: 1px solid var(--tborder);
+  border-radius: 4px; color: var(--text);
+  font-size: 12px; font-family: inherit;
+  cursor: pointer; outline: none; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236b7299'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 7px center;
+  min-width: 115px;
+}
+#blockFmt:focus { border-color: var(--accent); }
+
+.tb-sep { width: 1px; height: 20px; background: var(--tborder); margin: 0 3px; align-self: center; }
+
+/* color */
+.cw { position: relative; display: inline-flex; align-items: center; }
+.cw input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.cbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: var(--bh); width: var(--bh); border: 1px solid transparent;
+  border-radius: 4px; background: transparent; cursor: pointer;
+  transition: background .1s; flex-direction: column; gap: 1px; padding: 5px;
+}
+.cbtn:hover { background: var(--surf2); border-color: var(--tborder); }
+.swatch { width: 18px; height: 3px; border-radius: 2px; }
+
+/* EDITOR AREA */
+#editor-wrap { flex: 1; overflow-y: auto; background: #fff; }
+#editor-wrap::-webkit-scrollbar { width: 7px; }
+#editor-wrap::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
+
+#editor {
+  min-height: 100%; padding: 24px 28px; outline: none;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 15px; line-height: 1.7; color: #222; word-wrap: break-word;
+}
+#editor h1 { font-size: 2em; margin: .5em 0 .3em; }
+#editor h2 { font-size: 1.5em; margin: .5em 0 .3em; }
+#editor h3 { font-size: 1.2em; margin: .5em 0 .3em; }
+#editor h4 { font-size: 1em; margin: .4em 0 .2em; }
+#editor p  { margin: .5em 0; }
+#editor ul, #editor ol { margin: .5em 0 .5em 1.5em; }
+#editor blockquote { border-left: 3px solid #ccc; margin: .5em 0; padding: .3em 1em; color: #555; }
+#editor a { color: #1a73e8; }
+#editor table { border-collapse: collapse; margin: .5em 0; width: 100%; }
+#editor td, #editor th { border: 1px solid #ccc; padding: 5px 10px; }
+#editor th { background: #f0f0f0; font-weight: 600; }
+#editor img { max-width: 100%; height: auto; }
+#editor pre { background: #f4f4f4; padding: 10px; border-radius: 4px; font-size: 13px; overflow-x: auto; }
+#editor code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; font-size: 13px; }
+
+/* link tooltip */
+#link-tip {
+  position: fixed; background: var(--surf);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 10px; font-size: 11px;
+  display: none; z-index: 500; gap: 8px; align-items: center;
+  box-shadow: 0 4px 12px rgba(0,0,0,.3);
+}
+#link-tip a  { color: var(--accent); text-decoration: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#link-tip button { background: none; border: none; color: var(--dim); cursor: pointer; font-size: 11px; padding: 0; }
+#link-tip button:hover { color: #fff; }
+
+/* DIVIDER */
+.divider { width: 4px; background: var(--border); cursor: col-resize; flex-shrink: 0; transition: background .15s; }
+.divider:hover, .divider.on { background: var(--accent); }
+
+/* CODEMIRROR */
+#src-wrap { flex: 1; overflow: hidden; }
+.CodeMirror { height: 100% !important; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif !important; font-size: 13px !important; line-height: 1.65 !important; }
+.CodeMirror-scroll { height: 100% !important; }
+.CodeMirror-gutters { background: #1e2130 !important; border-right: 1px solid #363c54 !important; }
+.CodeMirror-linenumber { color: #6b7299 !important; }
+.CodeMirror-activeline-background { background: rgba(123,108,246,.06) !important; }
+.CodeMirror-selected { background: rgba(123,108,246,.22) !important; }
+.CodeMirror-cursor { border-left-color: #7b6cf6 !important; }
+.CodeMirror-vscrollbar::-webkit-scrollbar { width: 6px; }
+.CodeMirror-vscrollbar::-webkit-scrollbar-thumb { background: #363c54; border-radius: 3px; }
+
+/* MODALS */
+.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 1000; }
+.modal-bg.open { display: flex; }
+.modal {
+  background: var(--surf); border: 1px solid var(--border); border-radius: 10px;
+  padding: 20px 22px; min-width: 320px; max-width: 460px; width: 90%;
+  box-shadow: 0 12px 40px rgba(0,0,0,.5);
+}
+.modal h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+.modal label { display: block; font-size: 11px; color: var(--dim); margin: 10px 0 4px; }
+.modal input, .modal select {
+  width: 100%; padding: 7px 10px;
+  background: var(--surf2); border: 1px solid var(--border);
+  border-radius: 5px; color: var(--text);
+  font-size: 13px; font-family: inherit; outline: none;
+}
+.modal input:focus, .modal select:focus { border-color: var(--accent); }
+.modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* PREVIEW MODE */
+#btn-preview.preview-on { background: var(--green); border-color: var(--green); color: #111; }
+#editor.preview-mode    { cursor: default; }
+#editor.preview-mode a  { cursor: pointer; }
+#preview-badge {
+  position: fixed; bottom: 36px; right: 16px;
+  background: var(--green); color: #111;
+  font-size: 11px; font-weight: 700;
+  padding: 5px 12px; border-radius: 20px;
+  display: none; z-index: 500;
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+  letter-spacing: .04em;
+}
+#preview-badge.show { display: block; }
+
+/* TOAST */
+#toast {
+  position: fixed; bottom: 28px; left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  background: var(--surf2); border: 1px solid var(--border);
+  color: var(--text); padding: 7px 16px; border-radius: 8px; font-size: 12px;
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  z-index: 9999; white-space: nowrap;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div id="topbar">
+  <span class="logo">✎ HTML Editor</span>
+  <div class="vsep"></div>
+  <button class="tbtn" onclick="doNew()">New</button>
+  <button class="tbtn" onclick="doCopy()">Copy HTML</button>
+  <button class="tbtn ok" onclick="doSave()">↓ Save</button>
+  <button class="tbtn pri" onclick="doFormat()">Format</button>
+  <div class="vsep"></div>
+  <button class="tbtn" id="btn-preview" onclick="togglePreview()" title="Enable preview mode — links become clickable">
+    <svg width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg>
+    Preview
+  </button>
+  <span id="charinfo">0 chars</span>
+</div>
+
+<div id="workspace">
+
+  <!-- LEFT WYSIWYG -->
+  <div class="pane" id="lp">
+    <div class="pane-label">Visual <span class="badge v">WYSIWYG</span></div>
+
+    <div id="toolbar">
+      <!-- Block format -->
+      <select id="blockFmt" title="Block format" onchange="applyBlock(this.value)">
+        <option value="p">Paragraph</option>
+        <option value="h1">Heading 1</option>
+        <option value="h2">Heading 2</option>
+        <option value="h3">Heading 3</option>
+        <option value="h4">Heading 4</option>
+        <option value="pre">Preformatted</option>
+        <option value="blockquote">Blockquote</option>
+      </select>
+      <div class="tb-sep"></div>
+
+      <!-- Font family -->
+      <div class="tb">
+        <button class="has-drop" onclick="toggleDrop('dfont')" title="Font family">
+          <svg width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path d="M6 2v1.5h1.5V12H9V3.5h1.5V2zm4 5h1.5V12H13v-5h1.5V5H10z"/></svg> Font
+        </button>
+        <div class="drop" id="dfont">
+          <a onclick="execCmd('fontName','Georgia,serif')">Georgia</a>
+          <a onclick="execCmd('fontName','Arial,sans-serif')">Arial</a>
+          <a onclick="execCmd('fontName','Verdana,sans-serif')">Verdana</a>
+          <a onclick="execCmd('fontName','Tahoma,sans-serif')">Tahoma</a>
+          <a onclick="execCmd('fontName',`'Times New Roman',serif`)">Times New Roman</a>
+          <a onclick="execCmd('fontName',`'Courier New',monospace`)">Courier New</a>
+          <a onclick="execCmd('fontName','Impact,sans-serif')">Impact</a>
+        </div>
+      </div>
+
+      <!-- Font size -->
+      <div class="tb">
+        <button class="has-drop" onclick="toggleDrop('dsize')" title="Font size">
+          <svg width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path d="M1.5 1h3l3 9h-2l-.6-2H3.1l-.6 2H.5zm1 5.5h1.8L4 3.8zM9 1h4a2 2 0 0 1 0 4h-2v1h2a2 2 0 0 1 0 4H9V8h2v-1H9V5h2V3H9zm2 2v2h1a1 1 0 0 0 0-2zm0 4v2h1a1 1 0 0 0 0-2z"/></svg> Size
+        </button>
+        <div class="drop" id="dsize">
+          <a onclick="execCmd('fontSize',1)">8pt</a>
+          <a onclick="execCmd('fontSize',2)">10pt</a>
+          <a onclick="execCmd('fontSize',3)">12pt (normal)</a>
+          <a onclick="execCmd('fontSize',4)">14pt</a>
+          <a onclick="execCmd('fontSize',5)">18pt</a>
+          <a onclick="execCmd('fontSize',6)">24pt</a>
+          <a onclick="execCmd('fontSize',7)">36pt</a>
+        </div>
+      </div>
+      <div class="tb-sep"></div>
+
+      <!-- Bold -->
+      <div class="tb"><button id="btn-bold" onclick="execCmd('bold')" title="Bold (Ctrl+B)">
+        <svg width="13" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M8.21 13c2.106 0 3.412-1.087 3.412-2.823 0-1.306-.984-2.283-2.324-2.386v-.055a2.176 2.176 0 0 0 1.852-2.14c0-1.51-1.162-2.46-3.014-2.46H3.843V13zM5.908 4.674h1.696c.963 0 1.517.451 1.517 1.244 0 .834-.629 1.32-1.73 1.32H5.908V4.673zm0 6.788V8.598h1.73c1.217 0 1.88.492 1.88 1.415 0 .943-.643 1.449-1.832 1.449H5.907z"/></svg>
+      </button></div>
+      <!-- Italic -->
+      <div class="tb"><button id="btn-italic" onclick="execCmd('italic')" title="Italic (Ctrl+I)">
+        <svg width="13" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M7.991 11.674 9.53 4.455c.123-.595.246-.71 1.347-.807l.11-.52H7.211l-.11.52c1.06.096 1.128.212 1.005.807L6.57 11.674c-.123.595-.246.71-1.346.806l-.11.52h3.774l.11-.52c-1.06-.095-1.129-.211-1.006-.806z"/></svg>
+      </button></div>
+      <!-- Underline -->
+      <div class="tb"><button id="btn-underline" onclick="execCmd('underline')" title="Underline (Ctrl+U)">
+        <svg width="13" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M5.313 3.136h-1.23V9a2.99 2.99 0 0 0 .1.76 3 3 0 0 0 5.576 0 2.99 2.99 0 0 0 .1-.76V3.136h-1.23v5.14a2.1 2.1 0 0 1-.067.51 1.9 1.9 0 0 1-3.686 0 2.1 2.1 0 0 1-.067-.51V3.136zm-1.31 10.043v1.23h7.993v-1.23z"/></svg>
+      </button></div>
+      <!-- Strikethrough -->
+      <div class="tb"><button id="btn-strike" onclick="execCmd('strikeThrough')" title="Strikethrough">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M6.333 5.686c0 .31.083.581.27.814H5.166a2.776 2.776 0 0 1-.099-.76c0-1.627 1.436-2.768 3.48-2.768 1.969 0 3.39 1.175 3.445 2.85h-1.23c-.11-1.08-.964-1.743-2.25-1.743-1.23 0-2.18.602-2.18 1.607zm2.194 7.478c-2.153 0-3.589-1.107-3.705-2.81h1.23c.144 1.06 1.129 1.703 2.544 1.703 1.34 0 2.31-.705 2.31-1.675 0-.278-.11-.585-.31-.813H12c.67.74.279 1.318.209 1.486C11.98 12.546 10.468 13.164 8.527 13.164zm-5.027-5.5h9v1h-9z"/></svg>
+      </button></div>
+      <div class="tb-sep"></div>
+
+      <!-- Text color -->
+      <div class="tb cw" title="Text color">
+        <button class="cbtn">
+          <svg width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path d="M6.002 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/><path d="M2.002 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm12 1a1 1 0 0 1 1 1v6.5l-3.777-1.947a.5.5 0 0 0-.577.093l-3.71 3.71-2.66-1.772a.5.5 0 0 0-.63.062L1.002 12V3a1 1 0 0 1 1-1h12z"/></svg>
+          <div class="swatch" id="fg-sw" style="background:#222"></div>
+        </button>
+        <input type="color" value="#222222" id="fg-in" oninput="applyFg(this.value)">
+      </div>
+      <!-- Highlight -->
+      <div class="tb cw" title="Highlight">
+        <button class="cbtn">
+          <svg width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M11.096.644a2 2 0 0 1 2.791.036l1.433 1.433a2 2 0 0 1 .035 2.791l-.413.435-8.07 8.995a.992.992 0 0 1-.698.327H3.207a1 1 0 0 1-.956-1.33l1.229-3.498zM12.167 2.12l-9.56 9.436 1.235-3.519 8.325-8.917zm-2.279 10.558L4.503 12.68 2.65 11.14l1.352 3.853z"/></svg>
+          <div class="swatch" id="bg-sw" style="background:#ffff00"></div>
+        </button>
+        <input type="color" value="#ffff00" id="bg-in" oninput="applyBg(this.value)">
+      </div>
+      <div class="tb-sep"></div>
+
+      <!-- Align -->
+      <div class="tb"><button onclick="execCmd('justifyLeft')" title="Left">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M2 12.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm0-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5zm0-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm0-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/></svg>
+      </button></div>
+      <div class="tb"><button onclick="execCmd('justifyCenter')" title="Center">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 12.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5zm2-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/></svg>
+      </button></div>
+      <div class="tb"><button onclick="execCmd('justifyRight')" title="Right">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6 12.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-4-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5zm4-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-4-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/></svg>
+      </button></div>
+      <div class="tb-sep"></div>
+
+      <!-- Lists -->
+      <div class="tb"><button id="btn-ul" onclick="execCmd('insertUnorderedList')" title="Bullet list">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5 11.5a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm-3 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
+      </button></div>
+      <div class="tb"><button id="btn-ol" onclick="execCmd('insertOrderedList')" title="Numbered list">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5 11.5a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5z"/><path d="M1.713 11.865v-.474H2c.217 0 .363-.137.363-.317 0-.185-.158-.31-.361-.31-.223 0-.367.152-.373.31h-.59c.016-.467.373-.787.986-.787.588 0 .954.291.954.703a.595.595 0 0 1-.492.594v.033a.615.615 0 0 1 .569.631c0 .463-.379.78-1.004.78-.605 0-.992-.32-1.008-.802h.592c.008.14.138.227.4.227.435 0 .466-.24.466-.38 0-.195-.143-.3-.435-.3H1.713zm4.388-3.365v-.474H2v.474zm0-4v-.474H2v.474zm-3.675 0h.59V3h-.59V2.5h.59V2h-.59V1.5h.001V1h.589V.5H2v5h.001V6h.589V5.5h-.59V5h.59z"/></svg>
+      </button></div>
+      <!-- Indent -->
+      <div class="tb"><button onclick="execCmd('outdent')" title="Outdent">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3.5 3.5a.5.5 0 0 0-1 0v8a.5.5 0 0 0 1 0v-8zm.354 5.354 3 3a.5.5 0 0 0 .707-.707L5.207 8.5l2.354-2.354a.5.5 0 1 0-.707-.707l-3 3a.5.5 0 0 0 0 .708zM8 7.5a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1H8zm0-3a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1H8zm0 6a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1H8z"/></svg>
+      </button></div>
+      <div class="tb"><button onclick="execCmd('indent')" title="Indent">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3.5 3.5a.5.5 0 0 0-1 0v8a.5.5 0 0 0 1 0v-8zm2.646 2.146a.5.5 0 0 0 0 .708L8.293 8.5 6.146 10.646a.5.5 0 0 0 .708.708l2.5-2.5a.5.5 0 0 0 0-.708l-2.5-2.5a.5.5 0 0 0-.708 0zM8 7.5a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1H8zm0-3a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1H8zm0 6a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1H8z"/></svg>
+      </button></div>
+      <div class="tb-sep"></div>
+
+      <!-- Link -->
+      <div class="tb"><button onclick="openLinkModal()" title="Insert/edit link">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M6.354 5.5H4a3 3 0 0 0 0 6h3a3 3 0 0 0 2.83-4H9c-.086 0-.17.01-.252.031A2 2 0 0 1 7 9.5H4a2 2 0 1 1 0-4h1.535c.218-.376.495-.714.82-1z"/><path d="M9 5.5a3 3 0 0 0-2.83 4h1.098A2 2 0 0 1 9 6.5h3a2 2 0 1 1 0 4h-1.535a4.02 4.02 0 0 1-.82 1H12a3 3 0 1 0 0-6H9z"/></svg> Link
+      </button></div>
+      <div class="tb"><button onclick="execCmd('unlink')" title="Remove link">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M8.53 1.47a.75.75 0 0 0-1.06 0L5.97 2.97a.75.75 0 0 0 0 1.06l.97.97-1.5 1.5-.97-.97a.75.75 0 0 0-1.06 0L1.91 7.03a3.25 3.25 0 0 0 4.596 4.596l.97-.97.97.97a.75.75 0 0 0 1.06 0l1.5-1.5-.97-.97.97-.97a.75.75 0 0 0 0-1.06zm-.53 9.61L6.5 12.58a1.75 1.75 0 1 1-2.475-2.475L5.53 8.6l.97.97-1.5 1.5.97.97zM9.53 5.42l-.97.97-.97-.97 1.5-1.5-.97-.97 1.5-1.5.97.97a1.75 1.75 0 1 1 2.475 2.475L11.56 6.4l-.97-.97 1.5-1.5-.97-.97z"/></svg>
+      </button></div>
+      <!-- Image -->
+      <div class="tb"><button onclick="openImageModal()" title="Insert image">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M6.002 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/><path d="M2.002 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm12 1a1 1 0 0 1 1 1v6.5l-3.777-1.947a.5.5 0 0 0-.577.093l-3.71 3.71-2.66-1.772a.5.5 0 0 0-.63.062L1.002 12V3a1 1 0 0 1 1-1h12z"/></svg> Image
+      </button></div>
+      <!-- Table -->
+      <div class="tb"><button onclick="openTableModal()" title="Insert table">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M0 2a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2zm15 2h-4v3h4V4zm0 4h-4v3h4V8zm0 4h-4v3h3a1 1 0 0 0 1-1v-2zm-5 3v-3H6v3h4zm-5 0v-3H1v2a1 1 0 0 0 1 1h3zm-4-4h4V8H1v3zm0-4h4V4H1v3zm5-3v3h4V4H6zm4 4H6v3h4V8z"/></svg> Table
+      </button></div>
+      <div class="tb-sep"></div>
+
+      <!-- Undo/Redo -->
+      <div class="tb"><button onclick="execCmd('undo')" title="Undo (Ctrl+Z)">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 3a5 5 0 1 1-4.546 2.914.5.5 0 0 0-.908-.417A6 6 0 1 0 8 2v1z"/><path d="M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466z"/></svg>
+      </button></div>
+      <div class="tb"><button onclick="execCmd('redo')" title="Redo (Ctrl+Y)">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/></svg>
+      </button></div>
+      <!-- Remove format -->
+      <div class="tb"><button onclick="execCmd('removeFormat')" title="Remove formatting">
+        <svg width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M8.21 1.888a1 1 0 0 0-1.62 0L5.14 4.12H3.7a1 1 0 0 0-.868 1.492l3.3 5.5a1 1 0 0 0 1.736 0l3.3-5.5A1 1 0 0 0 10.3 4.12H8.86zm-.706 1.2.546 1.822H6.944l.56-1.821zM5.9 6.12h4.2L7.5 10.62 5.9 6.12z"/><path d="M2 13.5a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/></svg>
+      </button></div>
+    </div>
+
+    <div id="editor-wrap">
+      <div id="editor" contenteditable="true" spellcheck="true"></div>
+    </div>
+  </div>
+
+  <div class="divider" id="divider"></div>
+
+  <!-- RIGHT SOURCE -->
+  <div class="pane" id="rp">
+    <div class="pane-label">Source <span class="badge s">HTML</span></div>
+    <div id="src-wrap"><textarea id="source"></textarea></div>
+  </div>
+</div>
+
+<!-- LINK TIP -->
+<div id="link-tip">
+  <a id="lt-url" href="#" target="_blank"></a>
+  <button onclick="editLinkTip()" title="Edit">✎</button>
+  <button onclick="execCmd('unlink');hideLinkTip()" title="Remove">✕</button>
+</div>
+
+<!-- LINK MODAL -->
+<div class="modal-bg" id="m-link">
+  <div class="modal">
+    <h3>Insert / Edit Link</h3>
+    <label>URL</label><input type="url" id="l-url" placeholder="https://">
+    <label>Text (leave empty to keep selection)</label><input type="text" id="l-text">
+    <label>Open in</label>
+    <select id="l-target"><option value="_self">Same tab</option><option value="_blank" selected>New tab</option></select>
+    <div class="modal-btns">
+      <button class="tbtn" onclick="closeModal('m-link')">Cancel</button>
+      <button class="tbtn pri" onclick="insertLink()">Insert</button>
+    </div>
+  </div>
+</div>
+
+<!-- IMAGE MODAL -->
+<div class="modal-bg" id="m-img">
+  <div class="modal">
+    <h3>Insert Image</h3>
+    <label>URL</label><input type="url" id="i-url" placeholder="https://...">
+    <label>Alt text</label><input type="text" id="i-alt">
+    <label>Width (px, optional)</label><input type="number" id="i-w" placeholder="e.g. 400">
+    <div class="modal-btns">
+      <button class="tbtn" onclick="closeModal('m-img')">Cancel</button>
+      <button class="tbtn pri" onclick="insertImage()">Insert</button>
+    </div>
+  </div>
+</div>
+
+<!-- TABLE MODAL -->
+<div class="modal-bg" id="m-tbl">
+  <div class="modal">
+    <h3>Insert Table</h3>
+    <label>Rows</label><input type="number" id="t-rows" value="3" min="1" max="20">
+    <label>Columns</label><input type="number" id="t-cols" value="3" min="1" max="10">
+    <label>Header row</label>
+    <select id="t-hdr"><option value="1">Yes</option><option value="0">No</option></select>
+    <div class="modal-btns">
+      <button class="tbtn" onclick="closeModal('m-tbl')">Cancel</button>
+      <button class="tbtn pri" onclick="insertTable()">Insert</button>
+    </div>
+  </div>
+</div>
+
+<div id="preview-badge">👁 Preview Mode — links are clickable</div>
+<div id="toast"></div>
+
+<script>
+const editor = document.getElementById('editor');
+let syncing = false, savedRange = null;
+
+const DEFAULT = `<h1>Hello World ✌️</h1>
+<p>This is a <strong>WYSIWYG</strong> editor. Edit text on the left — HTML updates on the right. Edit HTML on the right — visual updates on the left.</p>
+<h2>What you can do</h2>
+<ul>
+  <li><strong>Bold</strong>, <em>italic</em>, <u>underline</u>, strikethrough</li>
+  <li>Headings, paragraphs, blockquotes, preformatted text</li>
+  <li>Bullet and numbered lists, indent/outdent</li>
+  <li><a href="https://example.com">Links</a> and images</li>
+  <li>Tables with optional header row</li>
+  <li>Font family, size, text color, highlight</li>
+</ul>
+<p>Paste from Word or any rich-text source — it converts automatically.</p>`;
+
+editor.innerHTML = DEFAULT;
+
+// ── CODEMIRROR ──
+const cm = CodeMirror.fromTextArea(document.getElementById('source'), {
+  mode: 'text/html', lineNumbers: true, lineWrapping: true,
+  styleActiveLine: true, matchTags: { bothTags: true }, autoCloseTags: true,
+  tabSize: 2, indentWithTabs: false,
+  extraKeys: { Tab: c => c.execCommand('indentMore') }
+});
+cm.setValue(DEFAULT);
+
+cm.on('change', () => {
+  if (syncing) return;
+  clearTimeout(cm._t);
+  cm._t = setTimeout(() => { syncing = true; editor.innerHTML = cm.getValue(); updateCharInfo(); syncing = false; }, 450);
+});
+
+// ── EDITOR → CM ──
+editor.addEventListener('input', () => {
+  if (syncing) return;
+  clearTimeout(editor._t);
+  editor._t = setTimeout(() => { syncing = true; cm.setValue(editor.innerHTML); updateCharInfo(); syncing = false; }, 280);
+});
+editor.addEventListener('keyup', updateState);
+editor.addEventListener('mouseup', () => { updateState(); checkLink(); });
+editor.addEventListener('click', checkLink);
+editor.addEventListener('mousedown', saveRange);
+editor.addEventListener('keydown', saveRange);
+
+// ── COMMANDS ──
+function execCmd(cmd, val) {
+  editor.focus();
+  document.execCommand(cmd, false, val || null);
+  syncCM(); updateState();
+}
+function applyBlock(tag) { editor.focus(); document.execCommand('formatBlock', false, tag); syncCM(); }
+function applyFg(v) { document.getElementById('fg-sw').style.background = v; editor.focus(); document.execCommand('foreColor', false, v); syncCM(); }
+function applyBg(v) { document.getElementById('bg-sw').style.background = v; editor.focus(); document.execCommand('hiliteColor', false, v); syncCM(); }
+
+function syncCM() { syncing = true; cm.setValue(editor.innerHTML); updateCharInfo(); syncing = false; }
+function syncVis() { syncing = true; editor.innerHTML = cm.getValue(); updateCharInfo(); syncing = false; }
+
+// ── TOOLBAR STATE ──
+function updateState() {
+  [['bold','btn-bold'],['italic','btn-italic'],['underline','btn-underline'],
+   ['strikeThrough','btn-strike'],['insertUnorderedList','btn-ul'],['insertOrderedList','btn-ol']]
+  .forEach(([cmd, id]) => {
+    const b = document.getElementById(id);
+    if (b) b.classList.toggle('active', document.queryCommandState(cmd));
+  });
+  const blk = document.queryCommandValue('formatBlock').toLowerCase().replace(/[<>]/g,'');
+  const sel = document.getElementById('blockFmt');
+  if ([...sel.options].some(o => o.value === blk)) sel.value = blk;
+}
+
+// ── LINK TIP ──
+function checkLink() {
+  const node = window.getSelection()?.anchorNode;
+  const a = node?.parentElement?.closest('a');
+  if (a) showLinkTip(a); else hideLinkTip();
+}
+function showLinkTip(a) {
+  const tip = document.getElementById('link-tip');
+  const u   = document.getElementById('lt-url');
+  u.textContent = a.href; u.href = a.href;
+  const r = a.getBoundingClientRect();
+  tip.style.top = (r.bottom + 5) + 'px';
+  tip.style.left = r.left + 'px';
+  tip.style.display = 'flex';
+  tip._a = a;
+}
+function hideLinkTip() { document.getElementById('link-tip').style.display = 'none'; }
+function editLinkTip() {
+  const a = document.getElementById('link-tip')._a;
+  hideLinkTip();
+  document.getElementById('l-url').value    = a.href;
+  document.getElementById('l-text').value   = a.textContent;
+  document.getElementById('l-target').value = a.target || '_blank';
+  const range = document.createRange();
+  range.selectNode(a);
+  const s = window.getSelection();
+  s.removeAllRanges(); s.addRange(range);
+  saveRange(); openModal('m-link');
+}
+
+// ── SELECTION SAVE ──
+function saveRange() {
+  const s = window.getSelection();
+  if (s.rangeCount) savedRange = s.getRangeAt(0).cloneRange();
+}
+function restoreRange() {
+  if (!savedRange) return;
+  const s = window.getSelection();
+  s.removeAllRanges(); s.addRange(savedRange);
+}
+
+// ── LINK ──
+function openLinkModal() {
+  saveRange();
+  const txt = window.getSelection().toString();
+  document.getElementById('l-text').value = txt;
+  document.getElementById('l-url').value  = '';
+  openModal('m-link');
+}
+function insertLink() {
+  restoreRange(); editor.focus();
+  const url = document.getElementById('l-url').value.trim();
+  const txt = document.getElementById('l-text').value.trim();
+  const tgt = document.getElementById('l-target').value;
+  if (!url) { closeModal('m-link'); return; }
+  const sel = window.getSelection();
+  if (txt && !sel.toString()) {
+    document.execCommand('insertHTML', false, `<a href="${url}" target="${tgt}">${txt}</a>`);
+  } else {
+    document.execCommand('createLink', false, url);
+    editor.querySelectorAll(`a[href="${url}"]`).forEach(a => a.target = tgt);
+  }
+  closeModal('m-link'); syncCM();
+}
+
+// ── IMAGE ──
+function openImageModal() {
+  saveRange();
+  document.getElementById('i-url').value = '';
+  document.getElementById('i-alt').value = '';
+  document.getElementById('i-w').value   = '';
+  openModal('m-img');
+}
+function insertImage() {
+  restoreRange(); editor.focus();
+  const url = document.getElementById('i-url').value.trim();
+  const alt = document.getElementById('i-alt').value.trim();
+  const w   = document.getElementById('i-w').value.trim();
+  if (!url) { closeModal('m-img'); return; }
+  document.execCommand('insertHTML', false, `<img src="${url}" alt="${alt}"${w ? ` width="${w}"` : ''}>`);
+  closeModal('m-img'); syncCM();
+}
+
+// ── TABLE ──
+function openTableModal() { saveRange(); openModal('m-tbl'); }
+function insertTable() {
+  restoreRange(); editor.focus();
+  const rows = parseInt(document.getElementById('t-rows').value) || 3;
+  const cols = parseInt(document.getElementById('t-cols').value) || 3;
+  const hdr  = document.getElementById('t-hdr').value === '1';
+  let h = '<table style="border-collapse:collapse;width:100%">';
+  if (hdr) {
+    h += '<thead><tr>';
+    for (let c = 0; c < cols; c++) h += `<th style="border:1px solid #ccc;padding:5px 10px;background:#f0f0f0">Header ${c+1}</th>`;
+    h += '</tr></thead>';
+  }
+  h += '<tbody>';
+  for (let r = 0; r < (hdr ? rows-1 : rows); r++) {
+    h += '<tr>';
+    for (let c = 0; c < cols; c++) h += '<td style="border:1px solid #ccc;padding:5px 10px">&nbsp;</td>';
+    h += '</tr>';
+  }
+  h += '</tbody></table><p></p>';
+  document.execCommand('insertHTML', false, h);
+  closeModal('m-tbl'); syncCM();
+}
+
+// ── DROPDOWNS ──
+function toggleDrop(id) {
+  const el = document.getElementById(id);
+  const was = el.classList.contains('open');
+  closeAllDrops();
+  if (!was) el.classList.add('open');
+}
+function closeAllDrops() { document.querySelectorAll('.drop.open').forEach(d => d.classList.remove('open')); }
+document.addEventListener('mousedown', e => { if (!e.target.closest('.tb')) closeAllDrops(); });
+
+// ── MODALS ──
+function openModal(id)  { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-bg').forEach(bg => bg.addEventListener('mousedown', e => { if (e.target === bg) bg.classList.remove('open'); }));
+
+function previewLinkHandler(e) {
+  const a = e.target.closest('a');
+  if (!a) return;
+  e.preventDefault();
+  window.open(a.href, '_blank', 'noopener');
+}
+
+// ── PREVIEW MODE ──
+let previewMode = false;
+function togglePreview() {
+  previewMode = !previewMode;
+  const btn   = document.getElementById('btn-preview');
+  const badge = document.getElementById('preview-badge');
+  const tb    = document.getElementById('toolbar');
+  if (previewMode) {
+    editor.contentEditable = 'false';
+    editor.classList.add('preview-mode');
+    btn.classList.add('preview-on');
+    btn.innerHTML = btn.innerHTML.replace('Preview', 'Editing');
+    badge.classList.add('show');
+    tb.style.opacity = '.4';
+    tb.style.pointerEvents = 'none';
+    editor.addEventListener('click', previewLinkHandler);
+    toast('Preview mode ON — links open in new tab');
+  } else {
+    editor.contentEditable = 'true';
+    editor.classList.remove('preview-mode');
+    btn.classList.remove('preview-on');
+    btn.innerHTML = btn.innerHTML.replace('Editing', 'Preview');
+    badge.classList.remove('show');
+    tb.style.opacity = '';
+    tb.style.pointerEvents = '';
+    editor.removeEventListener('click', previewLinkHandler);
+    toast('Back to editing');
+  }
+}
+
+// ── TOPBAR ──
+function doNew() {
+  if (!confirm('Start a new document?')) return;
+  editor.innerHTML = ''; syncCM(); toast('New document');
+}
+function doCopy() { navigator.clipboard.writeText(cm.getValue()).then(() => toast('Copied ✓')); }
+function doSave() {
+  const body = cm.getValue();
+  const full = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<title>Document</title>\n</head>\n<body>\n${body}\n</body>\n</html>`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([full], {type:'text/html'}));
+  a.download = 'document.html'; a.click();
+  toast('Saved ✓');
+}
+function doFormat() {
+  let html = cm.getValue().replace(/>\s*</g, '>\n<');
+  const lines = html.split('\n');
+  let ind = 0;
+  const VOID  = /^<(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)[\s/>]/i;
+  const CLOSE = /^<\/[a-z]/i;
+  const OPEN  = /^<[a-z][^>]*[^/]>$/i;
+  const out = lines.map(raw => {
+    const l = raw.trim(); if (!l) return '';
+    const isC = CLOSE.test(l), isV = VOID.test(l);
+    if (isC && ind > 0) ind--;
+    const p = '  '.repeat(ind) + l;
+    if (!isC && !isV && OPEN.test(l)) ind++;
+    return p;
+  }).filter(Boolean);
+  cm.setValue(out.join('\n')); syncVis(); toast('Formatted ✓');
+}
+
+function updateCharInfo() { document.getElementById('charinfo').textContent = `${cm.getValue().length} chars`; }
+
+// ── TOAST ──
+let _tt;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(_tt); _tt = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// ── RESIZE ──
+const divider = document.getElementById('divider'), lp = document.getElementById('lp'), ws = document.getElementById('workspace');
+let drag = false;
+divider.addEventListener('mousedown', e => { drag = true; divider.classList.add('on'); document.body.style.cssText = 'cursor:col-resize;user-select:none'; e.preventDefault(); });
+document.addEventListener('mousemove', e => { if (!drag) return; const r = ws.getBoundingClientRect(); lp.style.width = Math.min(Math.max(((e.clientX-r.left)/r.width)*100, 20), 80) + '%'; });
+document.addEventListener('mouseup', () => { if (!drag) return; drag = false; divider.classList.remove('on'); document.body.style.cssText = ''; });
+
+// ── INIT ──
+updateCharInfo(); updateState();
+</script>
+</body>
+</html>
